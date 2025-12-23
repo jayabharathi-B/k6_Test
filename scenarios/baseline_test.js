@@ -1,9 +1,15 @@
 import http from "k6/http";
 import { check } from "k6";
+import { Counter } from "k6/metrics";
 import { BASE_URL } from "../config/env.js";
 import { htmlReport } from "https://raw.githubusercontent.com/benc-uk/k6-reporter/main/dist/bundle.js";
 
 let agentIds = [];
+const statusCount = new Counter("status_count");
+const errorCount = new Counter("error_count");
+const LOG_ERRORS = __ENV.LOG_ERRORS === "true";
+const LOG_LIMIT = Number.parseInt(__ENV.LOG_LIMIT || "20", 10);
+let loggedErrors = 0;
 
 /* -------------------------------------------------------------------------- */
 /*                               TEST OPTIONS                                 */
@@ -53,6 +59,7 @@ export function setup() {
 export default function (data) {
   const r = Math.random();
   let res;
+  let endpointTag = "";
 
   // Endpoint distribution:
   // agent-hub     → 40%
@@ -64,16 +71,19 @@ export default function (data) {
     res = http.get(`${BASE_URL}/api/agent-hub`, {
       tags: { endpoint: "agent-hub" },
     });
+    endpointTag = "agent-hub";
 
   } else if (r < 0.7) {
     res = http.get(`${BASE_URL}/api/leaderboard`, {
       tags: { endpoint: "leaderboard" },
     });
+    endpointTag = "leaderboard";
 
   } else if (r < 0.9) {
     res = http.get(`${BASE_URL}/`, {
       tags: { endpoint: "homepage" },
     });
+    endpointTag = "homepage";
 
   } else {
     if (data.agentIds.length > 0) {
@@ -81,12 +91,27 @@ export default function (data) {
       res = http.get(`${BASE_URL}/api/agents/${id}`, {
         tags: { endpoint: "agent-detail" },
       });
+      endpointTag = "agent-detail";
     }
   }
 
   check(res, {
     "status is 2xx": (r) => r && r.status >= 200 && r.status < 300,
   });
+
+  if (res) {
+    const status = String(res.status);
+    statusCount.add(1, { endpoint: endpointTag || "unknown", status });
+    if (res.status < 200 || res.status >= 300) {
+      errorCount.add(1, { endpoint: endpointTag || "unknown", status });
+      if (LOG_ERRORS && loggedErrors < LOG_LIMIT) {
+        console.error(
+          `Non-2xx ${status} from ${endpointTag || "unknown"} ${res.url}`
+        );
+        loggedErrors += 1;
+      }
+    }
+  }
 }
 
 /* -------------------------------------------------------------------------- */
