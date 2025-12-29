@@ -2,8 +2,9 @@ export const ENV_CONFIG = {
   local: "http://localhost:3000",
   dev: "https://aidev.walle.xyz",
   qa: "https://aiqa.walle.xyz",
-  staging: "http://172.24.208.1:3000",
+  staging: "https://5d0bdkv6je.execute-api.us-east-1.amazonaws.com/v1",
   prod: "https://agents.walle.xyz",
+  apigw: "https://5d0bdkv6je.execute-api.us-east-1.amazonaws.com/v1",
 };
 
 // Default from CLI: -e ENV=staging
