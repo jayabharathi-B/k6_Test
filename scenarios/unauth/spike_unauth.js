@@ -1,27 +1,29 @@
 import http from "k6/http";
 import { check } from "k6";
-import { BASE_URL } from "../config/env.js";
+import { BASE_URL } from "../../config/env.js";
+import { thresholds } from "../../config/thresholds.js";
+import { randomAgent } from "../../utils/random.js";
 import { htmlReport } from "https://raw.githubusercontent.com/benc-uk/k6-reporter/main/dist/bundle.js";
-
-let agentIds = [];
 
 /* -------------------------------------------------------------------------- */
 /*                               TEST OPTIONS                                 */
 /* -------------------------------------------------------------------------- */
 
 export const options = {
+  thresholds,
   scenarios: {
-    BASELINE_RPS_API_UNAUTH_20to40: {
+    UNAUTH_SPIKE: {
       executor: "ramping-arrival-rate",
-      startRate: 20,
+      startRate: 10,
       timeUnit: "1s",
-      preAllocatedVUs: 40,
-      maxVUs: 200,
+      preAllocatedVUs: 200,
+      maxVUs: 600,
+      tags: { test_type: "spike_unauth" },
       stages: [
-        { target: 20, duration: "3m" }, // warm-up
-        { target: 40, duration: "5m" }, // ramp-up
-        { target: 40, duration: "5m" }, // steady
-        { target: 0, duration: "2m" },  // ramp-down
+        { target: 10, duration: "2m" },
+        { target: 25, duration: "30s" }, // SPIKE
+        { target: 10, duration: "3m" },  // RECOVERY
+        { target: 0, duration: "1m" },
       ],
     },
   },
@@ -33,55 +35,43 @@ export const options = {
 
 export function setup() {
   const res = http.get(`${BASE_URL}/api/agent-hub`, { timeout: "5s" });
-
-  if (res && res.status === 200) {
-    const json = res.json();
-    if (json?.data?.agents?.length) {
-      return {
-        agentIds: json.data.agents.map((a) => a.id),
-      };
-    }
+  if (res.status === 200) {
+    return res.json()?.data?.agents || [];
   }
-
-  return { agentIds: [] };
+  return [];
 }
 
 /* -------------------------------------------------------------------------- */
 /*                               TEST EXECUTION                               */
 /* -------------------------------------------------------------------------- */
 
-export default function (data) {
+export default function (agents) {
   const r = Math.random();
   let res;
 
-  // Endpoint distribution:
-  // agent-hub     → 40%
-  // leaderboard   → 30%
-  // homepage      → 20%
-  // agent-detail  → 10%
+  const params = { timeout: "10s" };
 
   if (r < 0.4) {
     res = http.get(`${BASE_URL}/api/agent-hub`, {
+      ...params,
       tags: { endpoint: "agent-hub" },
     });
-
   } else if (r < 0.7) {
     res = http.get(`${BASE_URL}/api/leaderboard`, {
+      ...params,
       tags: { endpoint: "leaderboard" },
     });
-
   } else if (r < 0.9) {
     res = http.get(`${BASE_URL}/`, {
+      ...params,
       tags: { endpoint: "homepage" },
     });
-
-  } else {
-    if (data.agentIds.length > 0) {
-      const id = data.agentIds[Math.floor(Math.random() * data.agentIds.length)];
-      res = http.get(`${BASE_URL}/api/agents/${id}`, {
-        tags: { endpoint: "agent-detail" },
-      });
-    }
+  } else if (agents.length) {
+    const agent = randomAgent(agents);
+    res = http.get(`${BASE_URL}/api/agents/${agent.id}`, {
+      ...params,
+      tags: { endpoint: "agent-detail" },
+    });
   }
 
   check(res, {
@@ -95,6 +85,6 @@ export default function (data) {
 
 export function handleSummary(data) {
   return {
-    "reports/baseline/report.html": htmlReport(data),
+    "reports/spike/unauth_spike.html": htmlReport(data),
   };
 }

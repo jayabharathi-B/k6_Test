@@ -1,6 +1,8 @@
 import http from "k6/http";
 import { check } from "k6";
-import { BASE_URL } from "../config/env.js";
+import { BASE_URL } from "../../config/env.js";
+import { thresholds } from "../../config/thresholds.js";
+import { randomAgent } from "../../utils/random.js";
 import { htmlReport } from "https://raw.githubusercontent.com/benc-uk/k6-reporter/main/dist/bundle.js";
 
 /* -------------------------------------------------------------------------- */
@@ -8,18 +10,20 @@ import { htmlReport } from "https://raw.githubusercontent.com/benc-uk/k6-reporte
 /* -------------------------------------------------------------------------- */
 
 export const options = {
+  thresholds,
   scenarios: {
-    BASELINE_RPS_API_AGENT_DETAIL_5to15: {
+    UNAUTH_BASELINE: {
       executor: "ramping-arrival-rate",
-      startRate: 5,
+      startRate: 10,
       timeUnit: "1s",
-      preAllocatedVUs: 30,
-      maxVUs: 150,
+      preAllocatedVUs: 100,
+      maxVUs: 400,
+      tags: { test_type: "baseline_unauth" },
       stages: [
-        { target: 5, duration: "3m" },   // warm-up
-        { target: 15, duration: "5m" },  // ramp-up
-        { target: 15, duration: "5m" },  // steady
-        { target: 0, duration: "2m" },   // ramp-down
+        { target: 10, duration: "1m" },
+        { target: 20, duration: "3m" },
+        // { target: 30, duration: "5m" },
+        { target: 0, duration: "1m" },
       ],
     },
   },
@@ -28,45 +32,54 @@ export const options = {
 /* -------------------------------------------------------------------------- */
 /*                                   SETUP                                    */
 /* -------------------------------------------------------------------------- */
-/**
- * Fetch valid agent IDs once.
- * This avoids invalid UUIDs and keeps the test realistic.
- */
+
 export function setup() {
   const res = http.get(`${BASE_URL}/api/agent-hub`, { timeout: "5s" });
 
-  if (res && res.status === 200) {
-    const json = res.json();
-    if (json?.data?.agents?.length) {
-      return {
-        agentIds: json.data.agents.map((a) => a.id),
-      };
-    }
+  if (res.status === 200) {
+    return res.json()?.data?.agents || [];
   }
 
-  // If setup fails, still allow test to run safely
-  return { agentIds: [] };
+  return [];
 }
 
 /* -------------------------------------------------------------------------- */
 /*                               TEST EXECUTION                               */
 /* -------------------------------------------------------------------------- */
 
-export default function (data) {
-  // If we don’t have agent IDs, skip request safely
-  if (!data.agentIds.length) {
-    return;
+export default function (agents) {
+  const r = Math.random();
+  let res;
+
+  const params = {
+    timeout: "10s",
+  };
+
+  if (r < 0.4) {
+    res = http.get(`${BASE_URL}/api/agent-hub`, {
+      ...params,
+      tags: { endpoint: "agent-hub" },
+    });
+
+  } else if (r < 0.7) {
+    res = http.get(`${BASE_URL}/api/leaderboard`, {
+      ...params,
+      tags: { endpoint: "leaderboard" },
+    });
+
+  } else if (r < 0.9) {
+    res = http.get(`${BASE_URL}/`, {
+      ...params,
+      tags: { endpoint: "homepage" },
+    });
+
+  } else if (agents.length) {
+    const agent = randomAgent(agents);
+    res = http.get(`${BASE_URL}/api/agents/${agent.id}`, {
+      ...params,
+      tags: { endpoint: "agent-detail" },
+    });
   }
-
-  const id = data.agentIds[Math.floor(Math.random() * data.agentIds.length)];
-
-  const res = http.get(`${BASE_URL}/api/agents/${id}`, {
-    tags: {
-      endpoint: "agent-detail",
-      test: "BASELINE_RPS_API_AGENT_DETAIL_5to15",
-    },
-    timeout: "30s", // explicit so we see real backend slowness
-  });
 
   check(res, {
     "status is 2xx": (r) => r && r.status >= 200 && r.status < 300,
@@ -79,6 +92,6 @@ export default function (data) {
 
 export function handleSummary(data) {
   return {
-    "reports/BASELINE_RPS_API_AGENT_DETAIL_5to15/report.html": htmlReport(data),
+    "reports/baseline/unauth_baseline.html": htmlReport(data),
   };
 }
