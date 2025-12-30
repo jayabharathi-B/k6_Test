@@ -77,23 +77,12 @@ export default function (agents) {
     });
     endpointTag = "homepage";
 
-<<<<<<< HEAD:scenarios/unauth/baseline_unauth.js
   } else if (agents.length) {
     const agent = randomAgent(agents);
     res = http.get(`${BASE_URL}/api/agents/${agent.id}`, {
       ...params,
       tags: { endpoint: "agent-detail" },
     });
-=======
-  } else {
-    if (data.agentIds.length > 0) {
-      const id = data.agentIds[Math.floor(Math.random() * data.agentIds.length)];
-      res = http.get(`${BASE_URL}/api/agents/${id}`, {
-        tags: { endpoint: "agent-detail" },
-      });
-      endpointTag = "agent-detail";
-    }
->>>>>>> 58e532cf2acdd5c6032879eeff756d09b4187a12:scenarios/baseline_test.js
   }
 
   check(res, {
